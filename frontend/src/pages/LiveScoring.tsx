@@ -91,9 +91,16 @@ export const LiveScoring: React.FC = () => {
 
   // Real-time Socket.IO Hook
   useMatchSocket(id, updatedMatch => {
-    queryClient.setQueryData(['match', id], updatedMatch);
-    if (match?.format === 'TEST') {
-      refetchTestStatus();
+    if (updatedMatch?.__refetch) {
+      queryClient.invalidateQueries({ queryKey: ['match', id] });
+      if (match?.format === 'TEST') refetchTestStatus();
+      return;
+    }
+    if (updatedMatch?.id) {
+      queryClient.setQueryData(['match', id], updatedMatch);
+      if (match?.format === 'TEST') {
+        refetchTestStatus();
+      }
     }
   });
 

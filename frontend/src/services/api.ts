@@ -925,8 +925,7 @@ function mapMatchFromDb(match: any): MatchDetails {
         deliveries: (inn.deliveries || []).map((d: any) => ({
           id: d.id,
           overNumber: d.over_number,
-          ballNumber: d.ball_number_in_over,
-          legalBallNumber: d.legal_ball_number,
+          ballNumber: d.ball_number ?? d.ball_number_in_over,
           strikerId: d.striker_id,
           nonStrikerId: d.non_striker_id,
           bowlerId: d.bowler_id,
@@ -1020,7 +1019,7 @@ export const matchApi = {
             player:players(id, player_name, jersey_number, role)
           ),
           bowling_scorecards(
-            id, player_id, bowling_order, overs, legal_balls, overs_text, maidens,
+            id, player_id, bowling_order, legal_balls, overs_text, maidens,
             runs_conceded, wickets, economy, wides, no_balls,
             player:players(id, player_name, jersey_number, role)
           ),
@@ -1032,7 +1031,7 @@ export const matchApi = {
             fielder:players!wickets_fielder_id_fkey(id, player_name)
           ),
           deliveries(
-            id, over_number, ball_number_in_over, legal_ball_number,
+            id, over_number, ball_number,
             striker_id, non_striker_id, bowler_id, batter_runs, extra_runs,
             extra_type, total_runs, is_legal_delivery, is_wicket, dismissal_type,
             dismissed_player_id, created_at
@@ -1151,7 +1150,8 @@ export const matchApi = {
     );
 
     if (error) throwApiError(error);
-    return wrapResponse(result || { message: 'Opening players set' });
+    const { data: match } = await matchApi.getMatch(matchId);
+    return wrapResponse({ ...(result || {}), match });
   },
 
   scoreDelivery: async (
@@ -1188,7 +1188,8 @@ export const matchApi = {
     );
 
     if (error) throwApiError(error);
-    return wrapResponse(result);
+    const { data: match } = await matchApi.getMatch(matchId);
+    return wrapResponse({ ...(result || {}), match });
   },
 
   changeBowler: async (
@@ -1204,7 +1205,8 @@ export const matchApi = {
     );
 
     if (error) throwApiError(error);
-    return wrapResponse(result || { message: 'Bowler changed' });
+    const { data: match } = await matchApi.getMatch(matchId);
+    return wrapResponse({ ...(result || {}), match });
   },
 
   undoLastDelivery: async (matchId: string): Promise<{ data: any }> => {
@@ -1216,7 +1218,8 @@ export const matchApi = {
     );
 
     if (error) throwApiError(error);
-    return wrapResponse(result || { message: 'Delivery undone successfully' });
+    const { data: match } = await matchApi.getMatch(matchId);
+    return wrapResponse({ ...(result || {}), match });
   },
 
   getTestStatus: async (matchId: string): Promise<{ data: any }> => {
@@ -1622,7 +1625,8 @@ function mapGullyMatchFromDb(match: any): any {
     tossDecision: match.toss_decision,
     resultType: match.result_type,
     resultDescription: match.result_description,
-    winnerTeamId: match.winner_team_id,
+    winnerName: match.winner_name,
+    winnerTeamId: match.winner_team_id ?? null,
     currentInningsNumber: match.current_innings_number,
     currentRoundNumber: match.current_round_number,
     singlesBattingOrder: match.singles_batting_order,
@@ -1691,8 +1695,10 @@ function mapGullyMatchFromDb(match: any): any {
         inningsNumber: inn.innings_number,
         roundNumber: inn.round_number,
         batterId: inn.batter_id,
-        battingTeamId: inn.batting_team_id,
-        bowlingTeamId: inn.bowling_team_id,
+        battingTempTeamId: inn.batting_temp_team_id ?? null,
+        bowlingTempTeamId: inn.bowling_temp_team_id ?? null,
+        battingTeamId: inn.batting_temp_team_id ?? inn.batting_team_id ?? null,
+        bowlingTeamId: inn.bowling_temp_team_id ?? inn.bowling_team_id ?? null,
         battingTeamName: inn.batting_team_name,
         bowlingTeamName: inn.bowling_team_name,
         totalRuns: inn.total_runs,
@@ -1778,8 +1784,7 @@ function mapGullyMatchFromDb(match: any): any {
         deliveries: (inn.deliveries || []).map((d: any) => ({
           id: d.id,
           overNumber: d.over_number,
-          ballNumber: d.ball_number_in_over,
-          legalBallNumber: d.legal_ball_number,
+          ballNumber: d.ball_number ?? d.ball_number_in_over,
           strikerId: d.striker_id,
           nonStrikerId: d.non_striker_id,
           bowlerId: d.bowler_id,
@@ -1940,14 +1945,20 @@ function mapGullyMatchFromDb(match: any): any {
         playerName: p?.playerName || 'Unknown Player',
         jerseyNumber: p?.jerseyNumber,
         role: p?.role,
+        hasBatted: !!inn && inn.status === 'COMPLETED',
+        isCurrentlyBatting: !!inn && inn.status === 'IN_PROGRESS',
         hasBattedInRound: !!inn,
         status: inn ? inn.status : 'QUEUED',
+        runsScored: inn ? inn.totalRuns : null,
+        oversFaced: inn ? inn.oversCompletedText : null,
         runs: inn?.totalRuns || 0,
         balls: inn?.battingScorecards[0]?.balls || 0,
       };
     });
 
+    res.rounds = rounds;
     res.roundBreakdown = rounds;
+    res.cumulativeLeaderboard = cumulativeLeaderboard;
     res.singlesLeaderboard = cumulativeLeaderboard;
     res.singlesQueue = singlesQueue;
     res.isRoundComplete = isRoundComplete;
@@ -2088,17 +2099,17 @@ export const gullyApi = {
           id, gully_match_id, team_name, is_team_a, captain_player_id,
           captain:players!gully_temporary_teams_captain_player_id_fkey(id, player_name),
           players:gully_match_players(
-            player_id, temporary_team_id, is_batter, is_bowler, allocated_overs, overs_bowled, batting_order,
+            player_id, temporary_team_id, is_batter, is_bowler, allocated_overs, batting_order,
             player:players(id, player_name, jersey_number, role)
           )
         ),
         match_players:gully_match_players(
-          player_id, temporary_team_id, is_batter, is_bowler, allocated_overs, overs_bowled, batting_order,
+          player_id, temporary_team_id, is_batter, is_bowler, allocated_overs, batting_order,
           player:players(id, player_name, jersey_number, role)
         ),
         innings:gully_innings(
           id, gully_match_id, innings_number, round_number, batter_id,
-          batting_team_id, bowling_team_id, batting_team_name, bowling_team_name,
+          batting_temp_team_id, bowling_temp_team_id, batting_team_name, bowling_team_name,
           total_runs, wickets, legal_balls, overs_completed_text, status,
           target_runs, byes, leg_byes, wides, no_balls, penalty_runs,
           current_striker_id, current_non_striker_id, current_bowler_id, last_bowler_id,
@@ -2108,7 +2119,7 @@ export const gullyApi = {
             player:players(id, player_name, jersey_number, role)
           ),
           bowling_scorecards:gully_bowling_scorecards(
-            id, player_id, bowling_order, overs, legal_balls, overs_text, maidens,
+            id, player_id, bowling_order, legal_balls, overs_text, maidens,
             runs_conceded, wickets, economy, wides, no_balls, allocated_overs,
             player:players(id, player_name, jersey_number, role)
           ),
@@ -2120,7 +2131,7 @@ export const gullyApi = {
             fielder:players!gully_wickets_fielder_id_fkey(id, player_name)
           ),
           deliveries:gully_deliveries(
-            id, over_number, ball_number_in_over, legal_ball_number,
+            id, over_number, ball_number,
             striker_id, non_striker_id, bowler_id, batter_runs, extra_runs,
             extra_type, total_runs, is_legal_delivery, is_wicket, dismissal_type,
             dismissed_player_id, created_at
@@ -2140,7 +2151,7 @@ export const gullyApi = {
   }): Promise<{ data: any[] }> => {
     let query = supabase.from('gully_matches').select(`
       id, match_type, status, match_date, venue, total_overs, result_type, result_description,
-      winner_team_id, current_round_number, current_innings_number, registered_team_id,
+      winner_name, current_round_number, current_innings_number, registered_team_id,
       bowling_allocation_rule, draft_shuffled,
       registeredTeam:teams!gully_matches_registered_team_id_fkey(id, team_name),
       temporaryTeams:gully_temporary_teams(id, team_name, is_team_a),
@@ -2170,7 +2181,7 @@ export const gullyApi = {
         draftShuffled: !!m.draft_shuffled,
         resultType: m.result_type,
         resultDescription: m.result_description,
-        winnerTeamId: m.winner_team_id,
+        winnerName: m.winner_name,
         currentRoundNumber: m.current_round_number,
         currentInningsNumber: m.current_innings_number,
         registeredTeam: m.registeredTeam
@@ -2218,7 +2229,8 @@ export const gullyApi = {
     );
 
     if (error) throwApiError(error);
-    return wrapResponse(result || { message: 'Toss recorded' });
+    const { data: match } = await gullyApi.getMatch(id);
+    return wrapResponse({ ...(result || {}), match });
   },
 
   selectOpeningPlayers: async (
@@ -2242,7 +2254,8 @@ export const gullyApi = {
     );
 
     if (error) throwApiError(error);
-    return wrapResponse(result || { message: 'Opening players set' });
+    const { data: match } = await gullyApi.getMatch(id);
+    return wrapResponse({ ...(result || {}), match });
   },
 
   scoreDelivery: async (id: string, data: any): Promise<{ data: any }> => {
@@ -2266,7 +2279,8 @@ export const gullyApi = {
     );
 
     if (error) throwApiError(error);
-    return wrapResponse(result);
+    const { data: match } = await gullyApi.getMatch(id);
+    return wrapResponse({ ...(result || {}), match });
   },
 
   changeBowler: async (
@@ -2282,7 +2296,8 @@ export const gullyApi = {
     );
 
     if (error) throwApiError(error);
-    return wrapResponse(result || { message: 'Bowler changed' });
+    const { data: match } = await gullyApi.getMatch(id);
+    return wrapResponse(match);
   },
 
   undoLastDelivery: async (id: string): Promise<{ data: any }> => {
@@ -2294,11 +2309,12 @@ export const gullyApi = {
     );
 
     if (error) throwApiError(error);
-    return wrapResponse(result || { message: 'Delivery undone successfully' });
+    const { data: match } = await gullyApi.getMatch(id);
+    return wrapResponse({ ...(result || {}), match });
   },
 
   endMatch: async (id: string): Promise<{ data: any }> => {
-    const { data: result, error } = await (supabase.rpc as any)(
+    const { error } = await (supabase.rpc as any)(
       'rpc_gully_end_match',
       {
         p_match_id: id,
@@ -2306,14 +2322,15 @@ export const gullyApi = {
     );
 
     if (error) throwApiError(error);
-    return wrapResponse(result || { message: 'Match concluded' });
+    const { data: match } = await gullyApi.getMatch(id);
+    return wrapResponse(match);
   },
 
   startNextSinglesBatter: async (
     id: string,
     data?: { openingBowlerId?: string }
   ): Promise<{ data: any }> => {
-    const { data: result, error } = await (supabase.rpc as any)(
+    const { error } = await (supabase.rpc as any)(
       'rpc_gully_start_next_singles_batter',
       {
         p_match_id: id,
@@ -2322,11 +2339,12 @@ export const gullyApi = {
     );
 
     if (error) throwApiError(error);
-    return wrapResponse(result || { message: 'Next singles batter started' });
+    const { data: match } = await gullyApi.getMatch(id);
+    return wrapResponse(match);
   },
 
   startNextSinglesRound: async (id: string): Promise<{ data: any }> => {
-    const { data: result, error } = await (supabase.rpc as any)(
+    const { error } = await (supabase.rpc as any)(
       'rpc_gully_start_next_singles_round',
       {
         p_match_id: id,
@@ -2334,7 +2352,8 @@ export const gullyApi = {
     );
 
     if (error) throwApiError(error);
-    return wrapResponse(result || { message: 'Next round started' });
+    const { data: match } = await gullyApi.getMatch(id);
+    return wrapResponse(match);
   },
 
   getPlayerGullyProfile: async (playerId: string): Promise<{ data: any }> => {

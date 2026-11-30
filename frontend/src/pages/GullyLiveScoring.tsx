@@ -73,7 +73,13 @@ export const GullyLiveScoring: React.FC = () => {
 
   // Real-time Socket.IO Hook
   useMatchSocket(id, updatedMatch => {
-    queryClient.setQueryData(['gullyMatch', id], updatedMatch);
+    if (updatedMatch?.__refetch) {
+      queryClient.invalidateQueries({ queryKey: ['gullyMatch', id] });
+      return;
+    }
+    if (updatedMatch?.id) {
+      queryClient.setQueryData(['gullyMatch', id], updatedMatch);
+    }
   });
 
   const isSingles = match?.matchType === 'SINGLES_MATCH';
@@ -116,6 +122,37 @@ export const GullyLiveScoring: React.FC = () => {
       !dismissedIds.includes(mp.playerId)
   );
 
+  // 2nd innings / missing opening players state for Team Match
+  const [openingStrikerId, setOpeningStrikerId] = useState<string>('');
+  const [openingNonStrikerId, setOpeningNonStrikerId] = useState<string>('');
+  const [openingBowlerId, setOpeningBowlerId] = useState<string>('');
+
+  const setupOpenersMutation = useMutation({
+    mutationFn: async () => {
+      const res = await gullyApi.selectOpeningPlayers(id!, {
+        strikerId: openingStrikerId,
+        nonStrikerId: openingNonStrikerId,
+        bowlerId: openingBowlerId,
+        inningsNumber: currentInnings?.inningsNumber || 1,
+      });
+      return res.data;
+    },
+    onSuccess: data => {
+      const updated = data?.match || data;
+      if (updated?.id) {
+        queryClient.setQueryData(['gullyMatch', id], updated);
+      } else {
+        queryClient.invalidateQueries({ queryKey: ['gullyMatch', id] });
+      }
+      setOpeningStrikerId('');
+      setOpeningNonStrikerId('');
+      setOpeningBowlerId('');
+    },
+    onError: (err: any) => {
+      alert(err?.response?.data?.message || err.message || 'Failed to set opening players');
+    },
+  });
+
   // Score Delivery Mutation
   const scoreMutation = useMutation({
     mutationFn: async (payload: any) => {
@@ -123,13 +160,22 @@ export const GullyLiveScoring: React.FC = () => {
       return res.data;
     },
     onSuccess: data => {
-      queryClient.setQueryData(['gullyMatch', id], data.match);
-      if (data.isOverComplete && !data.match.status.includes('COMPLETED')) {
+      const updated = data?.match || data;
+      if (updated?.id) {
+        queryClient.setQueryData(['gullyMatch', id], updated);
+      } else {
+        queryClient.invalidateQueries({ queryKey: ['gullyMatch', id] });
+      }
+      if (data?.isOverComplete && !data?.inningsCompleted && updated?.status !== 'COMPLETED') {
+        setSelectedNextBowlerId('');
         setIsBowlerSelectOpen(true);
       }
-      if (data.match.status === 'COMPLETED') {
+      if (updated?.status === 'COMPLETED') {
         confetti({ particleCount: 80, spread: 80, origin: { y: 0.6 } });
       }
+    },
+    onError: (err: any) => {
+      alert(err?.response?.data?.message || err.message || 'Failed to record delivery');
     },
   });
 
@@ -140,8 +186,16 @@ export const GullyLiveScoring: React.FC = () => {
       return res.data;
     },
     onSuccess: data => {
-      queryClient.setQueryData(['gullyMatch', id], data);
+      const updated = data?.match || data;
+      if (updated?.id) {
+        queryClient.setQueryData(['gullyMatch', id], updated);
+      } else {
+        queryClient.invalidateQueries({ queryKey: ['gullyMatch', id] });
+      }
       setIsBowlerSelectOpen(false);
+    },
+    onError: (err: any) => {
+      alert(err?.response?.data?.message || err.message || 'Failed to change bowler');
     },
   });
 
@@ -172,7 +226,15 @@ export const GullyLiveScoring: React.FC = () => {
       return res.data;
     },
     onSuccess: data => {
-      queryClient.setQueryData(['gullyMatch', id], data.match);
+      const updated = data?.match || data;
+      if (updated?.id) {
+        queryClient.setQueryData(['gullyMatch', id], updated);
+      } else {
+        queryClient.invalidateQueries({ queryKey: ['gullyMatch', id] });
+      }
+    },
+    onError: (err: any) => {
+      alert(err?.response?.data?.message || err.message || 'Failed to undo delivery');
     },
   });
 
@@ -183,10 +245,18 @@ export const GullyLiveScoring: React.FC = () => {
       return res.data;
     },
     onSuccess: data => {
-      queryClient.setQueryData(['gullyMatch', id], data);
+      const updated = data?.match || data;
+      if (updated?.id) {
+        queryClient.setQueryData(['gullyMatch', id], updated);
+      } else {
+        queryClient.invalidateQueries({ queryKey: ['gullyMatch', id] });
+      }
       setIsEndMatchModalOpen(false);
       confetti({ particleCount: 100, spread: 90, origin: { y: 0.5 } });
       navigate(`/gully/scorecard/${id}`);
+    },
+    onError: (err: any) => {
+      alert(err?.response?.data?.message || err.message || 'Failed to end match');
     },
   });
 
@@ -197,7 +267,15 @@ export const GullyLiveScoring: React.FC = () => {
       return res.data;
     },
     onSuccess: data => {
-      queryClient.setQueryData(['gullyMatch', id], data);
+      const updated = data?.match || data;
+      if (updated?.id) {
+        queryClient.setQueryData(['gullyMatch', id], updated);
+      } else {
+        queryClient.invalidateQueries({ queryKey: ['gullyMatch', id] });
+      }
+    },
+    onError: (err: any) => {
+      alert(err?.response?.data?.message || err.message || 'Failed to start next batter');
     },
   });
 
@@ -208,8 +286,16 @@ export const GullyLiveScoring: React.FC = () => {
       return res.data;
     },
     onSuccess: data => {
-      queryClient.setQueryData(['gullyMatch', id], data);
+      const updated = data?.match || data;
+      if (updated?.id) {
+        queryClient.setQueryData(['gullyMatch', id], updated);
+      } else {
+        queryClient.invalidateQueries({ queryKey: ['gullyMatch', id] });
+      }
       confetti({ particleCount: 80, spread: 80, origin: { y: 0.6 } });
+    },
+    onError: (err: any) => {
+      alert(err?.response?.data?.message || err.message || 'Failed to start next round');
     },
   });
 
@@ -234,6 +320,13 @@ export const GullyLiveScoring: React.FC = () => {
 
   const isCompleted = match.status === 'COMPLETED';
   const isInningsCompleted = currentInnings.status === 'COMPLETED';
+  const needsTeamOpeners =
+    !isSingles &&
+    !isCompleted &&
+    !isInningsCompleted &&
+    (!currentInnings.currentStrikerId ||
+      !currentInnings.currentNonStrikerId ||
+      !currentInnings.currentBowlerId);
 
   // Available bowlers for bowler change
   const availableBowlers = isSingles
@@ -604,7 +697,7 @@ export const GullyLiveScoring: React.FC = () => {
             </span>
           </div>
         </div>
-      ) : !isInningsCompleted && !isSingles ? (
+      ) : !isInningsCompleted && !isSingles && !needsTeamOpeners ? (
         /* Team Match Batters Card */
         <div className="bg-slate-900 border border-slate-800 rounded-3xl p-5 space-y-3 shadow-xl">
           <div className="text-xs font-bold text-slate-400 uppercase tracking-wider">
@@ -653,7 +746,7 @@ export const GullyLiveScoring: React.FC = () => {
       ) : null}
 
       {/* Current Bowler Card (when innings in progress) */}
-      {!isInningsCompleted && (
+      {!isInningsCompleted && !needsTeamOpeners && (
         <div className="bg-slate-900 border border-slate-800 rounded-3xl p-5 space-y-3 shadow-xl">
           <div className="flex items-center justify-between">
             <div className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-2">
@@ -744,8 +837,85 @@ export const GullyLiveScoring: React.FC = () => {
         </div>
       )}
 
+      {/* Team Match 2nd Innings / Missing Opening Players Card */}
+      {needsTeamOpeners && (
+        <div className="bg-slate-900 border-2 border-emerald-500/50 rounded-3xl p-6 space-y-4 shadow-2xl">
+          <div>
+            <span className="text-[10px] font-black uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+              INNINGS {currentInnings.inningsNumber} SETUP
+            </span>
+            <h3 className="text-lg font-black text-white mt-2">
+              Select Opening Batters & Bowler
+            </h3>
+            <p className="text-xs text-slate-400">
+              {currentInnings.battingTeamName} batting vs {currentInnings.bowlingTeamName}
+              {currentInnings.targetRuns ? ` • Target: ${currentInnings.targetRuns}` : ''}
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="text-xs font-bold text-emerald-400 block mb-1">Opening Striker</label>
+              <select
+                value={openingStrikerId}
+                onChange={e => setOpeningStrikerId(e.target.value)}
+                className="w-full bg-slate-950 border border-slate-700 text-xs text-white rounded-xl px-3 py-2.5 focus:outline-none"
+              >
+                <option value="">Select Striker</option>
+                {teamBattingPlayers.map(mp => (
+                  <option key={mp.playerId} value={mp.playerId} disabled={mp.playerId === openingNonStrikerId}>
+                    {mp.player.playerName} #{mp.player.jerseyNumber}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-emerald-400 block mb-1">Opening Non-Striker</label>
+              <select
+                value={openingNonStrikerId}
+                onChange={e => setOpeningNonStrikerId(e.target.value)}
+                className="w-full bg-slate-950 border border-slate-700 text-xs text-white rounded-xl px-3 py-2.5 focus:outline-none"
+              >
+                <option value="">Select Non-Striker</option>
+                {teamBattingPlayers.map(mp => (
+                  <option key={mp.playerId} value={mp.playerId} disabled={mp.playerId === openingStrikerId}>
+                    {mp.player.playerName} #{mp.player.jerseyNumber}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-cyan-400 block mb-1">Opening Bowler</label>
+              <select
+                value={openingBowlerId}
+                onChange={e => setOpeningBowlerId(e.target.value)}
+                className="w-full bg-slate-950 border border-slate-700 text-xs text-white rounded-xl px-3 py-2.5 focus:outline-none"
+              >
+                <option value="">Select Bowler</option>
+                {availableBowlers.map(mp => (
+                  <option key={mp.playerId} value={mp.playerId}>
+                    {mp.player.playerName} #{mp.player.jerseyNumber}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={!openingStrikerId || !openingNonStrikerId || !openingBowlerId || setupOpenersMutation.isPending}
+            onClick={() => setupOpenersMutation.mutate()}
+            className="w-full py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs uppercase tracking-wider transition-all disabled:opacity-40"
+          >
+            {setupOpenersMutation.isPending ? 'Starting Innings...' : `Start Innings ${currentInnings.inningsNumber}`}
+          </button>
+        </div>
+      )}
+
       {/* Main Touch Scoring Keypad (Rendered when innings is IN_PROGRESS) */}
-      {!isCompleted && !isInningsCompleted && (
+      {!isCompleted && !isInningsCompleted && !needsTeamOpeners && (
         <div className="bg-slate-900 border border-slate-800 rounded-3xl p-5 space-y-4 shadow-2xl">
           <div className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center justify-between">
             <span>Scoring Controls</span>
