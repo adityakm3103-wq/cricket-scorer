@@ -61,7 +61,7 @@ export const GullyLiveScoring: React.FC = () => {
   const [singlesNextBowlerId, setSinglesNextBowlerId] = useState<string>('');
 
   // Fetch Gully Match Details
-  const { data: match, isLoading } = useQuery<GullyMatchDetails>({
+  const { data: match, isLoading, error: matchError } = useQuery<GullyMatchDetails>({
     queryKey: ['gullyMatch', id],
     queryFn: async () => {
       const res = await gullyApi.getMatch(id!);
@@ -308,12 +308,15 @@ export const GullyLiveScoring: React.FC = () => {
   }
 
   if (!match || !currentInnings) {
+    const errMsg = (matchError as any)?.response?.data?.message || (matchError as any)?.message;
     return (
-      <div className="text-center py-12 text-slate-400">
-        Gully Match not found.{' '}
-        <Link to="/gully" className="text-amber-400 hover:underline">
-          Return to Gully Dashboard
-        </Link>
+      <div className="text-center py-12 text-slate-400 space-y-2">
+        <div>{errMsg ? `Failed to load Gully Match: ${errMsg}` : 'Gully Match not found.'}</div>
+        <div>
+          <Link to="/gully" className="text-amber-400 hover:underline">
+            Return to Gully Dashboard
+          </Link>
+        </div>
       </div>
     );
   }

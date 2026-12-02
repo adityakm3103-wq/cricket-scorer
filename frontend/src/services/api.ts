@@ -1016,7 +1016,7 @@ export const matchApi = {
           batting_scorecards(
             id, player_id, batting_order, runs, balls, fours, sixes,
             strike_rate, not_out, dismissal_type, dismissal_text, bowler_id, fielder_id,
-            player:players(id, player_name, jersey_number, role)
+            player:players!batting_scorecards_player_id_fkey(id, player_name, jersey_number, role)
           ),
           bowling_scorecards(
             id, player_id, bowling_order, legal_balls, overs_text, maidens,
@@ -2116,7 +2116,7 @@ export const gullyApi = {
           batting_scorecards:gully_batting_scorecards(
             id, player_id, batting_order, runs, balls, fours, sixes,
             strike_rate, not_out, dismissal_type, dismissal_text, bowler_id, fielder_id,
-            player:players(id, player_name, jersey_number, role)
+            player:players!gully_batting_scorecards_player_id_fkey(id, player_name, jersey_number, role)
           ),
           bowling_scorecards:gully_bowling_scorecards(
             id, player_id, bowling_order, legal_balls, overs_text, maidens,
