@@ -1181,8 +1181,9 @@ export const matchApi = {
           dismissedPlayerId: data.dismissedPlayerId || null,
           fielderId: data.fielderId || null,
           incomingBatterId: data.incomingBatterId || null,
-          runsCompletedBeforeDismissal:
-            data.runsCompletedBeforeDismissal || 0,
+          runsCompletedBeforeDismissal: data.isWicket
+            ? (data.runsCompletedBeforeDismissal ?? 0)
+            : null,
         },
       }
     );
@@ -2272,8 +2273,9 @@ export const gullyApi = {
           dismissedPlayerId: data.dismissedPlayerId || null,
           fielderId: data.fielderId || null,
           incomingBatterId: data.incomingBatterId || null,
-          runsCompletedBeforeDismissal:
-            data.runsCompletedBeforeDismissal || 0,
+          runsCompletedBeforeDismissal: data.isWicket
+            ? (data.runsCompletedBeforeDismissal ?? 0)
+            : null,
         },
       }
     );

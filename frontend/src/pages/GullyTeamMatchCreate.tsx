@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { squadApi, gullyApi } from '../services/api.js';
@@ -57,6 +57,8 @@ export const GullyTeamMatchCreate: React.FC = () => {
   // Bowling allocations
   const [teamAAllocations, setTeamAAllocations] = useState<Record<string, number>>({});
   const [teamBAllocations, setTeamBAllocations] = useState<Record<string, number>>({});
+  const [teamACustomized, setTeamACustomized] = useState(false);
+  const [teamBCustomized, setTeamBCustomized] = useState(false);
 
   // Toss & Openers
   const [tossWinnerTeam, setTossWinnerTeam] = useState<'teamA' | 'teamB'>('teamA');
@@ -67,26 +69,63 @@ export const GullyTeamMatchCreate: React.FC = () => {
 
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  const computeDefaultAllocations = (
+    playerIds: string[],
+    overs: number,
+    rule: 'MAX_LIMIT' | 'EXACT'
+  ): Record<string, number> => {
+    const n = playerIds.length;
+    if (n === 0) return {};
+    const safeOvers = Math.max(1, overs);
+    const result: Record<string, number> = {};
+    if (rule === 'MAX_LIMIT') {
+      const cap = Math.max(1, Math.ceil(safeOvers / n));
+      playerIds.forEach(id => {
+        result[id] = cap;
+      });
+    } else {
+      const base = Math.floor(safeOvers / n);
+      const rem = safeOvers % n;
+      playerIds.forEach((id, idx) => {
+        result[id] = base + (idx < rem ? 1 : 0);
+      });
+    }
+    return result;
+  };
+
+  // Auto-sync Team A & Team B bowling allocations when overs, rule, or squad sizes change
+  useEffect(() => {
+    if (!teamACustomized) {
+      setTeamAAllocations(computeDefaultAllocations(teamAPlayerIds, totalOvers, bowlingRule));
+    }
+  }, [teamAPlayerIds, totalOvers, bowlingRule, teamACustomized]);
+
+  useEffect(() => {
+    if (!teamBCustomized) {
+      setTeamBAllocations(computeDefaultAllocations(teamBPlayerIds, totalOvers, bowlingRule));
+    }
+  }, [teamBPlayerIds, totalOvers, bowlingRule, teamBCustomized]);
+
   // Quick player assignment
   const moveToTeamA = (playerId: string) => {
     setTeamBPlayerIds(prev => prev.filter(id => id !== playerId));
     setTeamAPlayerIds(prev => (prev.includes(playerId) ? prev : [...prev, playerId]));
-    if (!teamAAllocations[playerId]) {
-      setTeamAAllocations(prev => ({ ...prev, [playerId]: 1 }));
-    }
+    setTeamACustomized(false);
+    setTeamBCustomized(false);
   };
 
   const moveToTeamB = (playerId: string) => {
     setTeamAPlayerIds(prev => prev.filter(id => id !== playerId));
     setTeamBPlayerIds(prev => (prev.includes(playerId) ? prev : [...prev, playerId]));
-    if (!teamBAllocations[playerId]) {
-      setTeamBAllocations(prev => ({ ...prev, [playerId]: 1 }));
-    }
+    setTeamACustomized(false);
+    setTeamBCustomized(false);
   };
 
   const removeFromTeams = (playerId: string) => {
     setTeamAPlayerIds(prev => prev.filter(id => id !== playerId));
     setTeamBPlayerIds(prev => prev.filter(id => id !== playerId));
+    setTeamACustomized(false);
+    setTeamBCustomized(false);
   };
 
   const autoSplitSquad = () => {
@@ -96,13 +135,28 @@ export const GullyTeamMatchCreate: React.FC = () => {
     const b = shuffled.slice(mid).map(p => p.id);
     setTeamAPlayerIds(a);
     setTeamBPlayerIds(b);
+    setTeamACustomized(false);
+    setTeamBCustomized(false);
+    setTeamAAllocations(computeDefaultAllocations(a, totalOvers, bowlingRule));
+    setTeamBAllocations(computeDefaultAllocations(b, totalOvers, bowlingRule));
+  };
 
-    const aAlloc: Record<string, number> = {};
-    const bAlloc: Record<string, number> = {};
-    a.forEach(id => (aAlloc[id] = 1));
-    b.forEach(id => (bAlloc[id] = 1));
-    setTeamAAllocations(aAlloc);
-    setTeamBAllocations(bAlloc);
+  const adjustAllocation = (team: 'A' | 'B', playerId: string, delta: number) => {
+    const minVal = bowlingRule === 'EXACT' ? 0 : 1;
+    const maxVal = Math.max(1, totalOvers);
+    if (team === 'A') {
+      setTeamACustomized(true);
+      setTeamAAllocations(prev => {
+        const cur = prev[playerId] ?? Math.max(1, Math.ceil(totalOvers / Math.max(1, teamAPlayerIds.length)));
+        return { ...prev, [playerId]: Math.min(maxVal, Math.max(minVal, cur + delta)) };
+      });
+    } else {
+      setTeamBCustomized(true);
+      setTeamBAllocations(prev => {
+        const cur = prev[playerId] ?? Math.max(1, Math.ceil(totalOvers / Math.max(1, teamBPlayerIds.length)));
+        return { ...prev, [playerId]: Math.min(maxVal, Math.max(minVal, cur + delta)) };
+      });
+    }
   };
 
   // Determine batting and bowling temporary teams based on toss
@@ -132,15 +186,37 @@ export const GullyTeamMatchCreate: React.FC = () => {
         throw new Error('Striker and non-striker cannot be the same player');
       }
 
+      const defaultA = Math.max(1, Math.ceil(totalOvers / teamAPlayerIds.length));
+      const defaultB = Math.max(1, Math.ceil(totalOvers / teamBPlayerIds.length));
+
       const teamABowlingAllocations = teamAPlayerIds.map(pId => ({
         playerId: pId,
-        allocatedOvers: teamAAllocations[pId] || 1,
+        allocatedOvers: teamAAllocations[pId] ?? defaultA,
       }));
 
       const teamBBowlingAllocations = teamBPlayerIds.map(pId => ({
         playerId: pId,
-        allocatedOvers: teamBAllocations[pId] || 1,
+        allocatedOvers: teamBAllocations[pId] ?? defaultB,
       }));
+
+      const totalAllocA = teamABowlingAllocations.reduce((s, a) => s + a.allocatedOvers, 0);
+      const totalAllocB = teamBBowlingAllocations.reduce((s, a) => s + a.allocatedOvers, 0);
+
+      if (bowlingRule === 'EXACT') {
+        if (totalAllocA !== totalOvers) {
+          throw new Error(`${teamAName} exact bowling allocations (${totalAllocA}) must equal ${totalOvers} overs`);
+        }
+        if (totalAllocB !== totalOvers) {
+          throw new Error(`${teamBName} exact bowling allocations (${totalAllocB}) must equal ${totalOvers} overs`);
+        }
+      } else {
+        if (totalAllocA < totalOvers) {
+          throw new Error(`${teamAName} total bowler over capacity (${totalAllocA}) must be at least ${totalOvers} overs`);
+        }
+        if (totalAllocB < totalOvers) {
+          throw new Error(`${teamBName} total bowler over capacity (${totalAllocB}) must be at least ${totalOvers} overs`);
+        }
+      }
 
       const payload = {
         venue,
@@ -597,6 +673,126 @@ export const GullyTeamMatchCreate: React.FC = () => {
                   <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 pl-5">
                     Every bowler must bowl exactly the configured number of allocated overs.
                   </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Per-Bowler Over Allocations */}
+            <div className="pt-4 border-t border-slate-200 dark:border-slate-800/80 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                    Bowler Over Allocations ({bowlingRule === 'EXACT' ? 'Exact Overs' : 'Max Overs Per Bowler'})
+                  </label>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Automatically balanced for {totalOvers} overs. Customize any bowler&apos;s limit below if needed.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTeamACustomized(false);
+                    setTeamBCustomized(false);
+                    setTeamAAllocations(computeDefaultAllocations(teamAPlayerIds, totalOvers, bowlingRule));
+                    setTeamBAllocations(computeDefaultAllocations(teamBPlayerIds, totalOvers, bowlingRule));
+                  }}
+                  className="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-amber-600 dark:text-amber-400 border border-amber-500/30 shrink-0"
+                >
+                  Auto-Balance
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* Team A Bowler Allocations */}
+                <div className="bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 space-y-2">
+                  <div className="flex items-center justify-between text-xs pb-1.5 border-b border-slate-200 dark:border-slate-800">
+                    <span className="font-bold text-emerald-600 dark:text-emerald-400">{teamAName}</span>
+                    {(() => {
+                      const sum = teamAPlayerIds.reduce((s, id) => s + (teamAAllocations[id] ?? 1), 0);
+                      const ok = bowlingRule === 'EXACT' ? sum === totalOvers : sum >= totalOvers;
+                      return (
+                        <span className={`font-mono font-bold text-[11px] ${ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>
+                          {sum} / {totalOvers} ov {bowlingRule === 'MAX_LIMIT' ? 'cap' : 'exact'}
+                        </span>
+                      );
+                    })()}
+                  </div>
+                  {teamAPlayerIds.map(pId => {
+                    const p = allPlayers.find(x => x.id === pId);
+                    const alloc = teamAAllocations[pId] ?? Math.max(1, Math.ceil(totalOvers / Math.max(1, teamAPlayerIds.length)));
+                    return (
+                      <div key={pId} className="flex items-center justify-between text-xs py-1">
+                        <span className="font-semibold text-slate-800 dark:text-slate-200 truncate pr-2">
+                          {p?.playerName}
+                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => adjustAllocation('A', pId, -1)}
+                            className="w-6 h-6 rounded-lg bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 font-bold text-slate-800 dark:text-white"
+                          >
+                            -
+                          </button>
+                          <span className="w-8 text-center font-mono font-black text-amber-600 dark:text-amber-400">
+                            {alloc}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => adjustAllocation('A', pId, 1)}
+                            className="w-6 h-6 rounded-lg bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 font-bold text-slate-800 dark:text-white"
+                          >
+                            +
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Team B Bowler Allocations */}
+                <div className="bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 space-y-2">
+                  <div className="flex items-center justify-between text-xs pb-1.5 border-b border-slate-200 dark:border-slate-800">
+                    <span className="font-bold text-cyan-600 dark:text-cyan-400">{teamBName}</span>
+                    {(() => {
+                      const sum = teamBPlayerIds.reduce((s, id) => s + (teamBAllocations[id] ?? 1), 0);
+                      const ok = bowlingRule === 'EXACT' ? sum === totalOvers : sum >= totalOvers;
+                      return (
+                        <span className={`font-mono font-bold text-[11px] ${ok ? 'text-cyan-600 dark:text-cyan-400' : 'text-rose-500'}`}>
+                          {sum} / {totalOvers} ov {bowlingRule === 'MAX_LIMIT' ? 'cap' : 'exact'}
+                        </span>
+                      );
+                    })()}
+                  </div>
+                  {teamBPlayerIds.map(pId => {
+                    const p = allPlayers.find(x => x.id === pId);
+                    const alloc = teamBAllocations[pId] ?? Math.max(1, Math.ceil(totalOvers / Math.max(1, teamBPlayerIds.length)));
+                    return (
+                      <div key={pId} className="flex items-center justify-between text-xs py-1">
+                        <span className="font-semibold text-slate-800 dark:text-slate-200 truncate pr-2">
+                          {p?.playerName}
+                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => adjustAllocation('B', pId, -1)}
+                            className="w-6 h-6 rounded-lg bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 font-bold text-slate-800 dark:text-white"
+                          >
+                            -
+                          </button>
+                          <span className="w-8 text-center font-mono font-black text-amber-600 dark:text-amber-400">
+                            {alloc}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => adjustAllocation('B', pId, 1)}
+                            className="w-6 h-6 rounded-lg bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 font-bold text-slate-800 dark:text-white"
+                          >
+                            +
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             </div>

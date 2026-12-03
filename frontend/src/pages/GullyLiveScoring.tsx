@@ -336,6 +336,25 @@ export const GullyLiveScoring: React.FC = () => {
     ? match.matchPlayers.filter(mp => mp.isBowler && mp.playerId !== currentInnings?.currentStrikerId)
     : match.matchPlayers.filter(mp => mp.temporaryTeamId === currentInnings.bowlingTempTeamId);
 
+  const defaultPerBowlerOvers = Math.max(
+    1,
+    Math.ceil((match.totalOvers || 1) / Math.max(1, availableBowlers.length))
+  );
+  const totalTeamAllocatedOvers = availableBowlers.reduce((sum, mp) => {
+    const bCard = currentInnings?.bowlingScorecards?.find(b => b.playerId === mp.playerId);
+    return sum + (bCard?.allocatedOvers ?? mp.allocatedOvers ?? defaultPerBowlerOvers);
+  }, 0);
+  const needsLegacyMaxFallback =
+    match.bowlingAllocationRule === 'MAX_LIMIT' &&
+    totalTeamAllocatedOvers < (match.totalOvers || 1);
+
+  const getBowlerMaxOvers = (playerId: string): number => {
+    const bCard = currentInnings?.bowlingScorecards?.find(b => b.playerId === playerId);
+    const mp = availableBowlers.find(p => p.playerId === playerId);
+    const raw = bCard?.allocatedOvers ?? mp?.allocatedOvers ?? defaultPerBowlerOvers;
+    return needsLegacyMaxFallback ? Math.max(raw, defaultPerBowlerOvers) : raw;
+  };
+
   // Next batter in queue for Singles
   const nextQueueItem = match.singlesQueue?.find(q => !q.hasBatted && !q.isCurrentlyBatting);
 
@@ -776,7 +795,7 @@ export const GullyLiveScoring: React.FC = () => {
                 </span>
               </div>
               <div className="text-[10px] text-slate-400 mt-0.5">
-                Allocated: {currentBowlerCard?.allocatedOvers || 1} ov max
+                Allocated: {currentBowler ? getBowlerMaxOvers(currentBowler.id) : (currentBowlerCard?.allocatedOvers || defaultPerBowlerOvers)} ov max
               </div>
             </div>
 
@@ -1052,52 +1071,74 @@ export const GullyLiveScoring: React.FC = () => {
             </div>
 
             <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
-              {availableBowlers.map(mp => {
-                const bCard = currentInnings?.bowlingScorecards?.find(
-                  b => b.playerId === mp.playerId
-                );
-                const isLastBowler = mp.playerId === currentInnings.lastBowlerId;
-                const isSelected = selectedNextBowlerId === mp.playerId;
+              {(() => {
+                const bowlerEntries = availableBowlers.map(mp => {
+                  const bCard = currentInnings?.bowlingScorecards?.find(
+                    b => b.playerId === mp.playerId
+                  );
+                  const maxOv = getBowlerMaxOvers(mp.playerId);
+                  const completedOv = Math.floor((bCard?.legalBalls || 0) / 6);
+                  const isLastBowler = mp.playerId === currentInnings.lastBowlerId;
+                  const isConsecutiveBlocked = isLastBowler && availableBowlers.length > 1;
+                  const isLimitReached = completedOv >= maxOv;
+                  return { mp, bCard, maxOv, completedOv, isLastBowler, isConsecutiveBlocked, isLimitReached };
+                });
 
-                return (
-                  <div
-                    key={mp.playerId}
-                    onClick={() => {
-                      if (!isLastBowler || availableBowlers.length === 1) {
-                        setSelectedNextBowlerId(mp.playerId);
-                      }
-                    }}
-                    className={`p-3 rounded-2xl border transition-all flex items-center justify-between ${
-                      isLastBowler && availableBowlers.length > 1
-                        ? 'opacity-40 bg-slate-950 border-slate-800 cursor-not-allowed'
-                        : isSelected
-                        ? 'bg-cyan-500/20 border-cyan-500 text-white cursor-pointer'
-                        : 'bg-slate-950 border-slate-800 hover:border-slate-700 text-slate-300 cursor-pointer'
-                    }`}
-                  >
-                    <div>
-                      <div className="font-bold text-sm text-white flex items-center gap-2">
-                        {mp.player.playerName}
-                        <span className="font-mono text-xs text-slate-400">
-                          #{mp.player.jerseyNumber}
-                        </span>
-                        {isLastBowler && availableBowlers.length > 1 && (
-                          <span className="text-[10px] text-amber-400 bg-amber-500/10 px-1.5 py-0.5 rounded">
-                            Consecutive
+                const hasAnyFullyEligible = bowlerEntries.some(
+                  e => !e.isConsecutiveBlocked && !e.isLimitReached
+                );
+
+                return bowlerEntries.map(({ mp, bCard, maxOv, isConsecutiveBlocked, isLimitReached }) => {
+                  const isBlocked =
+                    isConsecutiveBlocked ||
+                    (isLimitReached && (match.bowlingAllocationRule === 'EXACT' || hasAnyFullyEligible));
+                  const isSelected = selectedNextBowlerId === mp.playerId;
+
+                  return (
+                    <div
+                      key={mp.playerId}
+                      onClick={() => {
+                        if (!isBlocked) {
+                          setSelectedNextBowlerId(mp.playerId);
+                        }
+                      }}
+                      className={`p-3 rounded-2xl border transition-all flex items-center justify-between ${
+                        isBlocked
+                          ? 'opacity-40 bg-slate-950 border-slate-800 cursor-not-allowed'
+                          : isSelected
+                          ? 'bg-cyan-500/20 border-cyan-500 text-white cursor-pointer'
+                          : 'bg-slate-950 border-slate-800 hover:border-slate-700 text-slate-300 cursor-pointer'
+                      }`}
+                    >
+                      <div>
+                        <div className="font-bold text-sm text-white flex items-center gap-2">
+                          {mp.player.playerName}
+                          <span className="font-mono text-xs text-slate-400">
+                            #{mp.player.jerseyNumber}
                           </span>
-                        )}
+                          {isConsecutiveBlocked && (
+                            <span className="text-[10px] text-amber-400 bg-amber-500/10 px-1.5 py-0.5 rounded">
+                              Consecutive
+                            </span>
+                          )}
+                          {!isConsecutiveBlocked && isLimitReached && (
+                            <span className="text-[10px] text-rose-400 bg-rose-500/10 px-1.5 py-0.5 rounded">
+                              Max {maxOv} ov
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[10px] text-slate-400 mt-0.5">
+                          Overs: {bCard?.oversText || '0.0'} / {maxOv} max
+                        </div>
                       </div>
-                      <div className="text-[10px] text-slate-400 mt-0.5">
-                        Overs: {bCard?.oversText || '0.0'} / {bCard?.allocatedOvers || mp.allocatedOvers || 1} max
-                      </div>
-                    </div>
 
-                    <div className="text-right text-xs font-mono font-bold">
-                      {bCard ? `${bCard.wickets}w - ${bCard.runsConceded}r` : 'Yet to bowl'}
+                      <div className="text-right text-xs font-mono font-bold">
+                        {bCard ? `${bCard.wickets}w - ${bCard.runsConceded}r` : 'Yet to bowl'}
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                });
+              })()}
             </div>
 
             <button

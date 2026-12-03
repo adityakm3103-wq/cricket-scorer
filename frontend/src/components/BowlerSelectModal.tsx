@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { MatchFormat, Player, BowlingScorecard } from '../types/index.js';
 import { UserCheck } from 'lucide-react';
 
@@ -20,6 +20,12 @@ export const BowlerSelectModal: React.FC<BowlerSelectModalProps> = ({
   onSelectBowler,
 }) => {
   const [selectedBowlerId, setSelectedBowlerId] = useState<string>('');
+
+  useEffect(() => {
+    if (isOpen) {
+      setSelectedBowlerId('');
+    }
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
